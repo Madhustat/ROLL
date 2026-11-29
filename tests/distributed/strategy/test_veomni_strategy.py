@@ -31,7 +31,7 @@ def test_async_ulysses_is_passed_to_parallel_state(monkeypatch: pytest.MonkeyPat
         "current_platform",
         SimpleNamespace(device_type="cpu", communication_backend="gloo"),
     )
-    monkeypatch.setattr(parallel_state, "init_parallel_state", lambda **kwargs: captured.update(kwargs))
+    monkeypatch.setattr(parallel_state, "init_parallel_state", lambda **kwargs: captured.update(kwargs), raising=False)
     monkeypatch.setattr(
         parallel_state,
         "get_parallel_state",
