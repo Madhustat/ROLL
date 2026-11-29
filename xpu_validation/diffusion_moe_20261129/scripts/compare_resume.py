@@ -1,4 +1,8 @@
-"""Scratch: compare an uninterrupted run (A) with a run resumed from A's checkpoint-63 (B)."""
+"""Compare an uninterrupted run (A) with a run resumed from A's checkpoint-63 (B).
+
+usage: RUNS=<runs dir> compare_resume.py <name> [final checkpoint step]; logs in $RUNS/r_<name>{A,B}/run.log,
+checkpoints in $RUNS/<name>{A,B}/ckpt/<timestamp>/checkpoint-N (exactly one timestamp folder each).
+"""
 import glob
 import os
 import re
@@ -8,7 +12,7 @@ import torch
 from safetensors.torch import load_file
 from torch.distributed.checkpoint.format_utils import dcp_to_torch_save
 
-W = os.path.join(os.environ["WORK"], "runs")
+W = os.environ["RUNS"]
 n = sys.argv[1]
 END = sys.argv[2] if len(sys.argv) > 2 else "126"
 
@@ -25,13 +29,13 @@ print(f"{n}: resumed run first step {first_b}; loss A vs B at steps {first_b}-{f
 
 
 def opt(ck):
-    p = glob.glob(f"{ck}/dcp")[0]
+    p = one(f"{ck}/dcp")
     out = f"/tmp/{abs(hash(p))}.pt"
     dcp_to_torch_save(p, out)
     return torch.load(out, weights_only=False)
 
 
-a66, b66 = opt(glob.glob(f"{W}/{n}A/ckpt/*/checkpoint-66")[0]), opt(glob.glob(f"{W}/{n}B/ckpt/*/checkpoint-66")[0])
+a66, b66 = opt(one(f"{W}/{n}A/ckpt/*/checkpoint-66")), opt(one(f"{W}/{n}B/ckpt/*/checkpoint-66"))
 sa, sb = a66["optimizer"]["state"], b66["optimizer"]["state"]
 steps_a, steps_b = {float(v["step"]) for v in sa.values()}, {float(v["step"]) for v in sb.values()}
 rel = {}
@@ -42,7 +46,14 @@ for key in ("exp_avg", "exp_avg_sq"):
 print(f"checkpoint-66: optimizer entries A {len(sa)} B {len(sb)}; Adam step A {sorted(steps_a)} B {sorted(steps_b)}; "
       f"scheduler last_epoch A {a66['scheduler']['last_epoch']} B {b66['scheduler']['last_epoch']}; "
       f"moments rel diff B vs A: exp_avg {rel['exp_avg']:.4f}, exp_avg_sq {rel['exp_avg_sq']:.4f}")
-g = lambda pat: load_file(glob.glob(pat)[0])
+def one(pat):
+    m = glob.glob(pat)
+    if len(m) != 1:
+        raise SystemExit(f"expected exactly one match for {pat}, found {m}")
+    return m[0]
+
+
+g = lambda pat: load_file(one(pat))
 a63, a126, b126 = (g(f"{W}/{n}A/ckpt/*/checkpoint-63/model.safetensors"), g(f"{W}/{n}A/ckpt/*/checkpoint-{END}/model.safetensors"),
                    g(f"{W}/{n}B/ckpt/*/checkpoint-{END}/model.safetensors"))
 d = lambda x, y, ks: sum(((x[k].float() - y[k].float()) ** 2).sum().item() for k in ks) ** 0.5

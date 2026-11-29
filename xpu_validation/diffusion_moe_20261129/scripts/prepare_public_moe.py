@@ -4,6 +4,7 @@ The checkpoint is saved in torchtitan layout and its expert weights are all zero
 and concatenates keys; output 2 (`-native-expinit`) additionally re-initializes expert weights N(0, 0.02), seed 1234.
 usage: prepare_public_moe.py <downloaded checkpoint dir> <output models dir>
 """
+import hashlib
 import json
 import re
 import shutil
@@ -41,3 +42,11 @@ for name, weights in (("debug-moe-0.5B-native", native), ("debug-moe-0.5B-native
     (d / "config.json").write_text(json.dumps(config, indent=2))
     save_file({k: v.contiguous() for k, v in weights.items()}, d / "model.safetensors", metadata={"format": "pt"})
     print(d)
+
+sha = lambda t: hashlib.sha256(t.contiguous().view(torch.uint8).numpy().tobytes()).hexdigest()
+changed = sorted(k for k in expinit if not torch.equal(expinit[k], native[k]))
+manifest = {"source": str(src), "seed": 1234, "init": "normal(0, 0.02) for *.mlp.experts.*", "changed_tensors": changed,
+            "non_expert_tensors_unchanged": all(torch.equal(expinit[k], native[k]) for k in native if k not in changed),
+            "non_expert_sha256": {k: sha(v) for k, v in native.items() if k not in changed}}
+(out / "debug-moe-0.5B-native-expinit" / "reinit_manifest.json").write_text(json.dumps(manifest, indent=1))
+print(f"changed tensors: {len(changed)}; non-expert tensors unchanged: {manifest['non_expert_tensors_unchanged']}")
