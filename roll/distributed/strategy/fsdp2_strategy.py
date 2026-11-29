@@ -641,6 +641,10 @@ class FSDP2StrategyBase(InferenceStrategy):
 
         optimizer = getattr(self, "optimizer", None)
         if optimizer is not None:
+            # A fresh optimizer has no per-parameter state, so dcp.load would skip the saved moments.
+            from torch.distributed.checkpoint.state_dict import _init_optim_state
+
+            _init_optim_state(optimizer)
             state_dict["optimizer"] = optimizer
 
         scheduler = getattr(self, "scheduler", None)
