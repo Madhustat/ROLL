@@ -1,0 +1,66 @@
+# Dense control for the 2-XPU MoE reduction: same tiny dims without experts, derived from examples/qwen3-30BA3B-sft_fsdp2/sft_config.yaml.
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+
+exp_name: "sft_dense_control"
+seed: 42
+logging_dir: ./output/logs
+output_dir: ./output_sft
+system_envs:
+  USE_MODELSCOPE: '0'
+
+num_gpus_per_node: 2
+
+save_steps: 1000
+logging_steps: 1
+eval_steps: 1000
+resume_from_checkpoint: false
+
+sequence_length: 128
+
+pretrain: __WORK__/moe/models/tiny-qwen3-dense-2l-256h
+
+# sft related 
+# system_key: system_prompt # use the default system prompt in the tokenizer tmplate if not provided
+prompt_key: instruction
+query_key: input
+response_key: output
+
+validation:
+  data_args:
+    file_name: __WORK__/moe/data/code_alpaca_256.json
+    template: qwen2_5
+
+sft_train:
+  model_args:
+    dtype: bf16
+    ulysses_size: 1
+  training_args:
+    num_train_epochs: 1
+    per_device_train_batch_size: 1
+    gradient_accumulation_steps: 1
+    learning_rate: 1.0e-4
+    max_steps: 6
+  data_args:
+    file_name: __WORK__/moe/data/code_alpaca_256.json
+    template: qwen2_5
+    preprocessing_num_workers: 4
+  strategy_args:
+    strategy_name: fsdp2_train
+    strategy_config:
+      enable_mix_precision: true
+      fsdp_size: 2
+      offload_policy: false
+      reshard_after_forward: true
+      wrap_policy:
+        wrap_embeddings: true
+        wrap_lm_output: true
+        moe_experts:
+          - Qwen3MoeMLP
+        transformer_layer_cls_to_wrap:
+          - Qwen3DecoderLayer
+  use_sequence_packing: False
+  device_mapping: list(range(0,2))
+  infer_batch_size: 2

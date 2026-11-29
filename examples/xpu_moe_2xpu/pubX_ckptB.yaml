@@ -1,0 +1,78 @@
+# Checkpoint/resume variant: save every 3 steps, absolute output folders.
+# 2-XPU reduction of examples/qwen3-30BA3B-sft_fsdp2/sft_config_ep.yaml: public Jackmin108/debug-moe-0.5B (Qwen3-MoE, 12 layers, hidden 1024, 16 experts, top-4; weights converted from torchtitan key layout; the checkpoint experts are all zero, so expert weights re-initialized N(0, 0.02), seed 1234),
+# sequence 128, global batch 2, 6 steps, Ulysses 1 (EP under test, not Ulysses), lr 1e-4 so updates are visible.
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+
+exp_name: "pubX_ckptB"
+seed: 42
+logging_dir: ./output/logs
+output_dir: __WORK__/runs/pubXB/out
+system_envs:
+  USE_MODELSCOPE: '0'
+
+num_gpus_per_node: 2
+
+save_steps: 3
+max_steps: 6
+checkpoint_config:
+  type: file_system
+  output_dir: __WORK__/runs/pubXB/ckpt
+  async_upload: false
+resume_from_checkpoint: __WORK__/runs/pubX_resume_src/run/checkpoint-63
+
+logging_steps: 1
+eval_steps: 1000
+
+sequence_length: 128
+
+pretrain: __WORK__/moe/models/debug-moe-0.5B-native-expinit
+
+# sft related 
+# system_key: system_prompt # use the default system prompt in the tokenizer tmplate if not provided
+prompt_key: instruction
+query_key: input
+response_key: output
+
+validation:
+  data_args:
+    file_name: __WORK__/moe/data/code_alpaca_256.json
+    template: qwen2_5
+
+sft_train:
+  model_args:
+    dtype: bf16
+    ulysses_size: 1
+  training_args:
+    num_train_epochs: 1
+    per_device_train_batch_size: 1
+    gradient_accumulation_steps: 1
+    learning_rate: 1.0e-4
+    max_steps: 6
+  data_args:
+    file_name: __WORK__/moe/data/code_alpaca_256.json
+    template: qwen2_5
+    preprocessing_num_workers: 4
+  strategy_args:
+    strategy_name: fsdp2_train
+    strategy_config:
+      enable_mix_precision: true
+      fsdp_size: 2
+      efsdp_size: 1
+      ep_size: 2
+      moe_use_grouped_mm: false
+      offload_policy: false
+      reshard_after_forward: true
+      wrap_policy:
+        wrap_embeddings: true
+        wrap_lm_output: true
+        moe_experts:
+          - Qwen3MoeExperts
+        transformer_layer_cls_to_wrap:
+          - Qwen3MoeAttention
+          - Qwen3MoeSparseMoeBlock
+  use_sequence_packing: False
+  device_mapping: list(range(0,2))
+  infer_batch_size: 2
