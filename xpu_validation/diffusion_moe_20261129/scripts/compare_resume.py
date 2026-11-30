@@ -17,6 +17,13 @@ n = sys.argv[1]
 END = sys.argv[2] if len(sys.argv) > 2 else "126"
 
 
+def one(pat):
+    m = glob.glob(pat)
+    if len(m) != 1:
+        raise SystemExit(f"expected exactly one match for {pat}, found {m}")
+    return m[0]
+
+
 def losses(tag):
     log = re.sub(r"\x1b\[[0-9;]*m", "", open(f"{W}/{tag}/run.log", errors="replace").read())
     return dict((int(s), float(v)) for v, s in re.findall(r"loss=([0-9.]+), step=(\d+)/", log))
@@ -46,13 +53,6 @@ for key in ("exp_avg", "exp_avg_sq"):
 print(f"checkpoint-66: optimizer entries A {len(sa)} B {len(sb)}; Adam step A {sorted(steps_a)} B {sorted(steps_b)}; "
       f"scheduler last_epoch A {a66['scheduler']['last_epoch']} B {b66['scheduler']['last_epoch']}; "
       f"moments rel diff B vs A: exp_avg {rel['exp_avg']:.4f}, exp_avg_sq {rel['exp_avg_sq']:.4f}")
-def one(pat):
-    m = glob.glob(pat)
-    if len(m) != 1:
-        raise SystemExit(f"expected exactly one match for {pat}, found {m}")
-    return m[0]
-
-
 g = lambda pat: load_file(one(pat))
 a63, a126, b126 = (g(f"{W}/{n}A/ckpt/*/checkpoint-63/model.safetensors"), g(f"{W}/{n}A/ckpt/*/checkpoint-{END}/model.safetensors"),
                    g(f"{W}/{n}B/ckpt/*/checkpoint-{END}/model.safetensors"))

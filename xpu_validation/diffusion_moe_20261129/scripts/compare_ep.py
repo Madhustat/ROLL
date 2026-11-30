@@ -14,7 +14,7 @@ W = Path(os.environ["RUNS"])
 
 def load(tag):
     log = re.sub(r"\x1b\[[0-9;]*m", "", (W / tag / "run.log").read_text(errors="replace"))
-    pid_rank = {pid: int(r) for r, pid in re.findall(r"\(SFTWorker\(sft_train-(\d)-G\d\) pid=(\d+)\)", log)}
+    pid_rank = {pid: int(r) for r, pid in re.findall(r"\(SFTWorker\(sft_train-(\d)-G\d\) pid=(\d+)[,)]", log)}
     losses = [float(x) for x in re.findall(r"'sft_train/loss@sum': ([0-9.]+)", log)]
     gnorm = [float(x) for x in re.findall(r"'sft_train/grad_norm': ([0-9.]+)", log)]
     moe = {}

@@ -164,7 +164,7 @@ print(f"cross-device group backend: {backends}")
 print(f"IPC serialize of a {current_platform.device_type} tensor: {ray.get(a.try_ipc.remote())}")
 
 D = current_platform.device_type
-same = "IPC" if getattr(current_platform, "supports_tensor_ipc", True) else "CPU fallback"
+same = "IPC" if getattr(type(current_platform), "supports_tensor_ipc", True) else "CPU fallback"
 for route in (f"collective {D}:0 -> {D}:1", f"{same} {D}:0 -> {D}:0 (other process)"):
     shm0, rss0 = shm_used(), ray.get((b if route.startswith("collective") else c).rss.remote())
     bad = 0
