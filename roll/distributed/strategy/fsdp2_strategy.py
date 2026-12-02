@@ -19,7 +19,7 @@ from torch import optim
 from torch import Tensor
 import torch.distributed as dist
 import torch.distributed.checkpoint as dcp
-from torch.distributed.checkpoint.state_dict import StateDictOptions, get_model_state_dict
+from torch.distributed.checkpoint.state_dict import StateDictOptions, _init_optim_state, get_model_state_dict
 from torch.distributed.device_mesh import init_device_mesh, DeviceMesh
 from torch.distributed.fsdp import CPUOffloadPolicy, MixedPrecisionPolicy
 from torch.distributed.tensor import DTensor, distribute_tensor, distribute_module, Shard
@@ -641,6 +641,8 @@ class FSDP2StrategyBase(InferenceStrategy):
 
         optimizer = getattr(self, "optimizer", None)
         if optimizer is not None:
+            # dcp.load only fills entries that exist, and a new optimizer has no per-parameter state yet.
+            _init_optim_state(optimizer)
             state_dict["optimizer"] = optimizer
 
         scheduler = getattr(self, "scheduler", None)
@@ -1467,6 +1469,13 @@ class FSDP2InferStrategy(FSDP2StrategyBase):
         )
 
         self.model = model
+        if current_platform.is_npu():
+            # Release full-state loading buffers after their asynchronous copies finish.
+            del full_state
+            if self.cpu_offload_enabled or self.worker_config.strategy_args.strategy_config.get(
+                "clear_host_memory_after_offload", False
+            ):
+                clear_memory(clear_host_memory=True)
 
     # Add torch.no_grad() to disable gradient calculation.
     # torch.no_grad() in pipeline cannot work because pipeline and worker are in different processes.
