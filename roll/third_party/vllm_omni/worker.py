@@ -9,6 +9,7 @@ from typing import Iterable, Optional, Tuple
 
 import torch
 from torch.distributed.tensor import DTensor
+from vllm.device_allocator import get_mem_allocator_instance
 from vllm_omni.diffusion.worker import diffusion_worker as _omni_diffusion_worker
 from vllm_omni.diffusion.worker.diffusion_worker import CustomPipelineWorkerExtension
 from vllm_omni.lora.request import LoRARequest
@@ -23,19 +24,9 @@ from roll.utils.send_recv_utils import monkey_patch_torch_reductions, named_tens
 logger = get_logger()
 
 
-def _platform_sleep_allocator_class() -> type:
-    from vllm.platforms import current_platform as vllm_platform
-
-    if vllm_platform.is_xpu():
-        from vllm.device_allocator.xpumem import XpuMemAllocator
-
-        return XpuMemAllocator
-    from vllm.device_allocator.cumem import CuMemAllocator
-
-    return CuMemAllocator
-
-
-_omni_diffusion_worker._get_cumem_allocator_class = _platform_sleep_allocator_class
+# vllm_omni 0.31 hardcodes CuMemAllocator for sleep mode; later versions use the platform factory.
+if hasattr(_omni_diffusion_worker, "_get_cumem_allocator_class"):
+    _omni_diffusion_worker._get_cumem_allocator_class = lambda: type(get_mem_allocator_instance())
 
 
 def _normalize_peft_config(peft_config: dict) -> dict:
@@ -586,7 +577,7 @@ class VllmOmniColocateWorkerExtension(CustomPipelineWorkerExtension):
             # Later calls reuse the existing wrappers and allocate no GPU
             # memory, so entering the pool again would only churn MemPools.
             return self.add_lora(lora_request)
-        allocator = _platform_sleep_allocator_class().get_instance()
+        allocator = get_mem_allocator_instance()
         # use_memory_pool(tag) creates a new MemPool and overwrites
         # allocator_and_pools[tag]; vLLM keeps those refs alive to dodge a
         # PyTorch GC bug (pytorch#146431), so keep the replaced entry (the
