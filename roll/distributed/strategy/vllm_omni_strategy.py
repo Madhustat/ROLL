@@ -114,10 +114,18 @@ class VllmOmniStrategy(InferenceStrategy):
             getattr(self.worker, "rank", None),
         )
 
-        self.model = await create_async_llm_omni(
-            resource_placement_groups=self.worker_config.resource_placement_groups,
-            **omni_config,
-        )
+        prev_master_port = os.environ.get("MASTER_PORT")
+        os.environ["MASTER_PORT"] = str(omni_config["master_port"])
+        try:
+            self.model = await create_async_llm_omni(
+                resource_placement_groups=self.worker_config.resource_placement_groups,
+                **omni_config,
+            )
+        finally:
+            if prev_master_port is None:
+                os.environ.pop("MASTER_PORT", None)
+            else:
+                os.environ["MASTER_PORT"] = prev_master_port
         logger.info(
             "vllm_omni initialize debug: engine_type=%s, wrapped_engine_type=%s",
             type(self.model).__name__,
