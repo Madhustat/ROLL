@@ -1,0 +1,9 @@
+aenum==3.1.17
+cache_dit==1.5.8
+janus==2.1.1
+Levenshtein==0.27.6
+peft==0.18.1
+RapidFuzz==3.14.7
+torchsde==0.2.6
+vllm-omni==0.31.0rc1
+x-transformers==2.33.2
