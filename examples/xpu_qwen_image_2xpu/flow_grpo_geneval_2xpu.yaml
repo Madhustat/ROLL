@@ -1,0 +1,130 @@
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+exp_name: qwen-image-flow-grpo-geneval-2xpu
+seed: 42
+logging_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/qwen_image_geneval/logs
+output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/qwen_image_geneval
+system_envs:
+  USE_MODELSCOPE: '0'
+  DIFFUSION_ATTENTION_BACKEND: TORCH_SDPA
+  VLLM_USE_FLASHINFER_SAMPLER: '0'
+checkpoint_config:
+  type: file_system
+  output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/qwen_image_geneval/ckpt
+track_with: tensorboard
+tracker_kwargs:
+  log_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/qwen_image_geneval/tensorboard
+max_steps: 2
+eval_steps: 1000
+save_steps: 1000
+rollout_batch_size: 4
+prompt_length: 1058
+sequence_length: 1059
+ppo_epochs: 1
+pg_clip: 0.0001
+advantage_clip: 5.0
+adv_estimator: flowgrpo
+enable_reference: false
+use_kl_loss: false
+kl_loss_coef: 0.0
+is_offload_optimizer_states_in_train_step: true
+pretrain: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen-Image-shrunk-2l
+num_return_sequences_in_group: 2
+is_num_return_sequences_expand: true
+diffusion_model_variant: qwen_image
+val_before_train: true
+dump_step_output_type: ["val"]
+dump_step_output_idx: list(range(0,100))
+dump_step_output_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/qwen_image_geneval/dump/
+actor_train:
+  infer_batch_size: 2
+  model_args:
+    model_name_or_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen-Image-shrunk-2l
+    model_type: diffusion_model
+    dtype: bf16
+  training_args:
+    learning_rate: 3.0e-06
+    lr_scheduler_type: constant
+    warmup_ratio: 0.0
+    warmup_steps: 0
+    weight_decay: 0.0001
+    per_device_train_batch_size: 2
+    gradient_accumulation_steps: 1
+    num_train_epochs: 1
+  data_args:
+    template: native
+    file_name:
+    - /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/data/geneval/train18.jsonl
+    messages: prompt
+    preprocessing_num_workers: 1
+  strategy_args:
+    strategy_name: fsdp2_diffusion_train
+    strategy_config:
+      fsdp_size: 2
+      reshard_after_forward: true
+      offload_policy: false
+      per_block_optimizer_metrics: true
+  device_mapping: list(range(0,2))
+actor_infer:
+  worker_cls: roll.pipeline.base_worker.InferWorker
+  infer_batch_size: 2
+  model_args:
+    model_name_or_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen-Image-shrunk-2l
+    model_type: diffusion_model
+    dtype: bf16
+  generating_args:
+    num_return_sequences: ${num_return_sequences_in_group}
+    temperature: 1.0
+    top_p: 1.0
+    top_k: 50
+    max_length: 1058
+    max_sequence_length: 1058
+    max_new_tokens: 1
+    height: 256
+    width: 256
+    num_inference_steps: 8
+    guidance_scale: 1.0
+    extra_args:
+      logprobs: true
+      noise_level: 1.2
+      sde_type: sde
+      sde_window_size: 2
+      sde_window_range:
+      - 0
+      - 5
+  data_args:
+    template: native
+  strategy_args:
+    strategy_name: vllm_omni
+    strategy_config:
+      enforce_eager: true
+      load_format: safetensors
+      sleep_level: 2
+      vllm_omni:
+        custom_pipeline: roll.pipeline.diffusion.models.qwen_image.vllm_omni_qwen_image_adapter.QwenImagePipelineWithLogProb
+  device_mapping: list(range(0,2))
+validation:
+  data_args:
+    template: native
+    file_name:
+    - /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/data/geneval/test6.jsonl
+    messages: prompt
+    preprocessing_num_workers: 1
+  generating_args:
+    num_return_sequences: 1
+    num_inference_steps: 8
+    height: 256
+    width: 256
+    max_sequence_length: 1058
+    guidance_scale: 1.0
+rewards:
+  geneval:
+    name: geneval
+    worker_cls: roll.pipeline.diffusion.rewards.geneval_reward_worker.GenevalRewardWorker
+    tag_included: [geneval_counting, geneval_position, geneval_color_attr, geneval_colors, geneval_two_object, geneval_single_object]
+    model_args:
+      model_name_or_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/geneval_assets
+    device_mapping: list(range(0,2))
+num_gpus_per_node: 2
