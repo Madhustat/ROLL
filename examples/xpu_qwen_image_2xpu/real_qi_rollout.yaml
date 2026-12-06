@@ -1,0 +1,95 @@
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+
+exp_name: real_qi_rollout
+seed: 42
+output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_qi_rollout
+logging_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_qi_rollout/logs
+dump_step_output_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_qi_rollout/dump
+dump_step_output_type: [val]
+dump_step_output_idx: "list(range(0,2))"
+track_with: stdout
+system_envs:
+  USE_MODELSCOPE: '0'
+  DIFFUSION_ATTENTION_BACKEND: TORCH_SDPA
+  VLLM_USE_FLASHINFER_SAMPLER: '0'
+num_gpus_per_node: 2
+
+max_steps: 2
+rollout_batch_size: 4
+prompt_length: 1058
+sequence_length: 1059
+max_running_requests: 4
+num_return_sequences_in_group: 1
+is_num_return_sequences_expand: true
+
+pretrain: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen-Image
+# Optional local path or MOS URI for a standalone Diffusers transformer checkpoint.
+# transformer_ckpt: path/to/qwen-image-transformer-checkpoint
+
+actor_infer:
+  worker_cls: roll.pipeline.base_worker.InferWorker
+  model_args:
+    model_name_or_path: ${pretrain}
+    model_type: diffusion_model
+    dtype: bf16
+  generating_args:
+    num_return_sequences: ${num_return_sequences_in_group}
+    temperature: 0
+    top_p: 1.0
+    top_k: 50
+    max_length: ${prompt_length}
+    max_sequence_length: ${prompt_length}
+    max_new_tokens: 1
+    height: 512
+    width: 512
+    num_inference_steps: 20
+    guidance_scale: 1.0
+    extra_args:
+      logprobs: true
+      sde_type: ode
+  data_args:
+    template: native
+    file_name:
+      - /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/data/ocr/test4.json
+    messages: prompt
+    preprocessing_num_workers: 1
+  strategy_args:
+    strategy_name: vllm_omni
+    strategy_config:
+      enforce_eager: true
+      load_format: safetensors
+      sleep_level: 1
+      enable_layerwise_offload: true
+      vllm_omni:
+        custom_pipeline: roll.pipeline.diffusion.models.qwen_image.vllm_omni_qwen_image_adapter.QwenImagePipelineWithLogProb
+  device_mapping: "[0]"
+
+rewards:
+  ocr:
+    name: ocr
+    worker_cls: roll.pipeline.diffusion.rewards.qwen_vl_judge_reward_worker.QwenVLJudgeRewardWorker
+    judge_model_type: inference
+    tag_included: [ocr]
+    model_args:
+      model_name_or_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen3-VL-8B-Instruct
+      dtype: bf16
+    generating_args:
+      max_new_tokens: 32
+      temperature: 0
+      top_p: 0.8
+      num_return_sequences: 1
+    data_args:
+      template: native
+    strategy_args:
+      strategy_name: vllm
+      strategy_config:
+        gpu_memory_utilization: 0.8
+        enforce_eager: false
+        max_model_len: 4096
+        tensor_parallel_size: 1
+        load_format: auto
+        max_num_seqs: 1
+    device_mapping: "[1]"

@@ -1,0 +1,165 @@
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+exp_name: real-qi-nft
+seed: 42
+logging_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_qi_nft/logs
+output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_qi_nft
+system_envs:
+  USE_MODELSCOPE: '0'
+  DIFFUSION_ATTENTION_BACKEND: TORCH_SDPA
+  VLLM_USE_FLASHINFER_SAMPLER: '0'
+transfer_backend:
+  backend_name: TransferQueue
+  backend_config:
+    backend:
+      SimpleStorage:
+        num_data_storage_units: 16
+checkpoint_config:
+  type: file_system
+  output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_qi_nft/ckpt
+track_with: stdout
+tracker_kwargs:
+  log_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_qi_nft/tensorboard
+max_steps: 2
+eval_steps: 1000
+save_steps: 1000
+rollout_batch_size: 4
+prompt_length: 1058
+sequence_length: 1059
+ppo_epochs: 1
+max_grad_norm: 1.0
+adv_estimator: diffnft
+enable_reference: false
+use_kl_loss: false
+kl_loss_coef: 0.0
+is_offload_optimizer_states_in_train_step: true
+pretrain: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen-Image
+num_return_sequences_in_group: 2
+is_num_return_sequences_expand: true
+diffusion_model_variant: qwen_image
+val_before_train: false
+nft_beta: 0.1
+adv_clip_max: 5.0
+ref_kl_coef: 0.0001
+ema_interpolation: step
+ema_range: [0, 75, 208]
+ema_decays: [0.0, 0.0, 0.999]
+old_policy_update_interval: 2
+training_timestep_fraction: 1.0
+shuffle_train_timesteps: true
+use_adaptive_weight: true
+dump_step_output_type: []
+dump_step_output_idx: list(range(0,100))
+dump_step_output_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_qi_nft/dump/
+actor_train:
+  infer_batch_size: 2
+  model_args:
+    model_name_or_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen-Image
+    model_type: diffusion_model
+    dtype: bf16
+    lora_target: to_q,to_k,to_v,to_out.0,add_q_proj,add_k_proj,add_v_proj,to_add_out,img_mlp.net.0.proj,img_mlp.net.2,txt_mlp.net.0.proj,txt_mlp.net.2
+    lora_rank: 64
+    lora_alpha: 128
+    lora_dropout: 0.0
+    extra_frozen_lora_adapters: ema_lora
+  training_args:
+    learning_rate: 3.0e-05
+    lr_scheduler_type: constant
+    warmup_steps: 0
+    weight_decay: 0.0001
+    per_device_train_batch_size: 1
+    gradient_accumulation_steps: 1
+    num_train_epochs: 1
+  data_args:
+    template: native
+    file_name:
+    - /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/data/ocr/train16.json
+    messages: prompt
+    preprocessing_num_workers: 1
+  strategy_args:
+    strategy_name: fsdp2_diffusion_train
+    strategy_config:
+      fsdp_size: 2
+      reshard_after_forward: true
+      offload_policy: false
+  device_mapping: list(range(0,2))
+actor_infer:
+  worker_cls: roll.pipeline.base_worker.InferWorker
+  infer_batch_size: 2
+  model_args:
+    model_name_or_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen-Image
+    model_type: diffusion_model
+    dtype: bf16
+  generating_args:
+    num_return_sequences: ${num_return_sequences_in_group}
+    temperature: 0
+    top_p: 1.0
+    top_k: 50
+    max_length: 1058
+    max_sequence_length: 1058
+    max_new_tokens: 1
+    height: 512
+    width: 512
+    num_inference_steps: 10
+    guidance_scale: 1.0
+    extra_args:
+      logprobs: false
+      noise_level: 0.0
+      sde_type: ode
+  data_args:
+    template: native
+  strategy_args:
+    strategy_name: vllm_omni
+    strategy_config:
+      enforce_eager: true
+      load_format: safetensors
+      sleep_level: 2
+      tensor_parallel_size: 2
+      vllm_omni:
+        custom_pipeline: roll.pipeline.diffusion.models.qwen_image.vllm_omni_qwen_image_adapter.QwenImagePipelineWithLogProb
+  device_mapping: list(range(0,2))
+validation:
+  data_args:
+    template: native
+    file_name:
+    - /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/data/ocr/test4.json
+    messages: prompt
+    preprocessing_num_workers: 1
+  generating_args:
+    num_return_sequences: 1
+    num_inference_steps: 10
+    height: 512
+    width: 512
+    max_sequence_length: 1058
+    guidance_scale: 1.0
+rewards:
+  ocr_reward:
+    name: ocr_reward
+    worker_cls: roll.pipeline.diffusion.rewards.qwen_vl_judge_reward_worker.QwenVLJudgeRewardWorker
+    judge_model_type: inference
+    tag_included:
+    - ocr
+    model_args:
+      model_name_or_path: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/Qwen3-VL-8B-Instruct
+      dtype: bf16
+    generating_args:
+      max_new_tokens: 32
+      temperature: 0
+      top_p: 0.8
+      num_return_sequences: 1
+    data_args:
+      template: native
+    strategy_args:
+      strategy_name: vllm
+      strategy_config:
+        gpu_memory_utilization: 0.7
+        enforce_eager: false
+        max_model_len: 4096
+        tensor_parallel_size: 1
+        load_format: auto
+        max_num_seqs: 1
+    device_mapping: "[1]"
+    infer_batch_size: 4
+num_gpus_per_node: 2
