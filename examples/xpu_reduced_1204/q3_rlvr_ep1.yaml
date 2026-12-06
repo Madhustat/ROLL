@@ -1,0 +1,154 @@
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+exp_name: qwen3-30BA3B-rlvr-config
+seed: 42
+logging_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/q3_rlvr_ep1/logs
+output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/q3_rlvr_ep1
+system_envs:
+  USE_MODELSCOPE: '0'
+checkpoint_config:
+  type: file_system
+  output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/q3_rlvr_ep1/ckpt
+num_gpus_per_node: 2
+max_steps: 3
+save_steps: 3
+logging_steps: 1
+eval_steps: 1000
+resume_from_checkpoint: false
+rollout_batch_size: 4
+prompt_length: 512
+response_length: 512
+num_return_sequences_in_group: 4
+ppo_epochs: 1
+adv_estimator: reinforce
+value_clip: 0.5
+reward_clip: 10
+advantage_clip: 2.0
+dual_clip_loss: true
+norm_mean_type: null
+norm_std_type: null
+max_len_mask: true
+difficulty_mask: true
+difficulty_low_threshold: 0.1
+difficulty_high_threshold: 0.95
+error_max_len_clip: false
+difficulty_loss_weight: false
+length_loss_weight: false
+add_token_level_kl: false
+whiten_advantages: true
+pretrain: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/models/Qwen3-30B-A3B-Base-shrunk-2l-8e
+reward_pretrain: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/models/Qwen3-30B-A3B-Base-shrunk-2l-8e
+validation:
+  data_args:
+    template: qwen2_5
+    file_name:
+    - data/math_benchmarks.jsonl
+  generating_args:
+    max_new_tokens: ${response_length}
+    top_p: 0.6
+    top_k: 50
+    num_beams: 1
+    temperature: 0.6
+    num_return_sequences: 1
+actor_train:
+  model_args:
+    disable_gradient_checkpointing: false
+    dtype: bf16
+    model_type: null
+    ulysses_size: 1
+  training_args:
+    learning_rate: 1.0e-06
+    weight_decay: 0
+    per_device_train_batch_size: 1
+    gradient_accumulation_steps: 4
+    warmup_steps: 20
+  data_args:
+    template: qwen2_5
+    file_name:
+    - data/math_deepmath_deal.jsonl
+    domain_interleave_probs:
+      math_rule: 1.0
+    dataset_dir: data
+    messages: messages
+    interleave_probs: '1.0'
+    preprocessing_num_workers: 16
+  strategy_args:
+    strategy_name: fsdp2_train
+    strategy_config:
+      enable_mix_precision: true
+      fsdp_size: 2
+      offload_policy: false
+      reshard_after_forward: true
+      wrap_policy:
+        wrap_embeddings: true
+        wrap_lm_output: true
+        moe_experts:
+        - Qwen3MoeMLP
+        transformer_layer_cls_to_wrap:
+        - Qwen3MoeAttention
+        - Qwen3MoeSparseMoeBlock
+  use_remove_padding: false
+  device_mapping: list(range(0,2))
+  infer_batch_size: 2
+actor_infer:
+  model_args:
+    disable_gradient_checkpointing: true
+    dtype: bf16
+  generating_args:
+    max_new_tokens: ${response_length}
+    top_p: 0.99
+    top_k: 100
+    num_beams: 1
+    temperature: 0.99
+    num_return_sequences: ${num_return_sequences_in_group}
+  data_args:
+    template: qwen2_5
+  strategy_args:
+    strategy_name: vllm
+    strategy_config:
+      gpu_memory_utilization: 0.5
+      load_format: dummy
+      tensor_parallel_size: 1
+      sleep_level: 2
+      enforce_eager: true
+  num_gpus_per_worker: 1
+  device_mapping: list(range(0,2))
+  infer_batch_size: 1
+reference:
+  model_args:
+    disable_gradient_checkpointing: true
+    dtype: bf16
+    model_type: null
+    ulysses_size: 1
+  data_args:
+    template: qwen2_5
+  strategy_args:
+    strategy_name: fsdp2_infer
+    strategy_config:
+      fsdp_size: 2
+      reshard_after_forward: true
+      offload_policy: false
+      wrap_policy:
+        wrap_embeddings: true
+        wrap_lm_output: true
+        moe_experts:
+        - Qwen3MoeMLP
+        transformer_layer_cls_to_wrap:
+        - Qwen3MoeAttention
+        - Qwen3MoeSparseMoeBlock
+  device_mapping: list(range(0,2))
+  infer_batch_size: 2
+rewards:
+  math_rule:
+    worker_cls: roll.pipeline.rlvr.rewards.math_rule_reward_worker.MathRuleRewardWorker
+    model_args:
+      model_name_or_path: ${reward_pretrain}
+    data_args:
+      template: qwen2_5
+    tag_included:
+    - deepmath_103k
+    - aime
+    world_size: 2
+    infer_batch_size: 1

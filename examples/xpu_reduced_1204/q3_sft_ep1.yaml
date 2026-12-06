@@ -1,0 +1,66 @@
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+
+exp_name: "qwen3-30BA3B-sft-config"
+seed: 42
+logging_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/q3_sft_ep1/logs
+output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/q3_sft_ep1
+system_envs:
+  USE_MODELSCOPE: '0'
+
+num_gpus_per_node: 2
+
+save_steps: 10
+logging_steps: 1
+eval_steps: 10
+resume_from_checkpoint: false
+
+sequence_length: 2048
+
+pretrain: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/models/Qwen3-30B-A3B-Base-shrunk-2l-8e
+
+# sft related 
+# system_key: system_prompt # use the default system prompt in the tokenizer tmplate if not provided
+prompt_key: instruction
+query_key: input
+response_key: output
+
+validation:
+  data_args:
+    file_name: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/data/code_alpaca_500.json
+    template: qwen2_5
+
+sft_train:
+  model_args:
+    dtype: bf16
+    ulysses_size: 2
+  training_args:
+    num_train_epochs: 1
+    per_device_train_batch_size: 1
+    gradient_accumulation_steps: 1
+    learning_rate: 5.0e-6
+    max_steps: 10
+  data_args:
+    file_name: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/moe/data/code_alpaca_train20.json
+    template: qwen2_5
+    preprocessing_num_workers: 4
+  strategy_args:
+    strategy_name: fsdp2_train
+    strategy_config:
+      enable_mix_precision: true
+      fsdp_size: 2
+      offload_policy: false
+      reshard_after_forward: true
+      wrap_policy:
+        wrap_embeddings: true
+        wrap_lm_output: true
+        moe_experts:
+          - Qwen3MoeMLP
+        transformer_layer_cls_to_wrap:
+          - Qwen3MoeAttention
+          - Qwen3MoeSparseMoeBlock
+  use_sequence_packing: True
+  device_mapping: list(range(0,2))
+  infer_batch_size: 2
