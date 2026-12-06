@@ -1,0 +1,146 @@
+defaults:
+- ../config/traj_envs@_here_
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+exp_name: agentic_pipeline_30a3_2k
+seed: 42
+rpc_timeout: 72000
+logging_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_moe_agentic_sdpa/logs
+output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_moe_agentic_sdpa
+render_save_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_moe_agentic_sdpa/render
+profiler_memory: false
+system_envs:
+  USE_MODELSCOPE: '0'
+track_with: stdout
+tracker_kwargs:
+  log_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_moe_agentic_sdpa/tensorboard
+checkpoint_config:
+  type: file_system
+  output_dir: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/output/real_moe_agentic_sdpa/ckpt
+num_gpus_per_node: 2
+max_steps: 3
+save_steps: 3
+logging_steps: 1
+eval_steps: 1000
+rollout_batch_size: 8
+val_batch_size: 4
+sequence_length: 2048
+advantage_clip: 0.2
+ppo_epochs: 1
+adv_estimator: grpo
+init_kl_coef: 0.0
+whiten_advantages: true
+entropy_loss_coef: 0
+max_grad_norm: 1.0
+pretrain: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/qwen3-moe-tiny
+reward_pretrain: /madhu_Roll/roll_xpu_fsdp2_moe_diff_20261204/models_dl/qwen3-moe-tiny
+actor_train:
+  model_args:
+    attn_implementation: sdpa
+    disable_gradient_checkpointing: false
+    dtype: bf16
+    model_type: null
+    ulysses_size: 2
+  training_args:
+    learning_rate: 1.0e-06
+    weight_decay: 0
+    per_device_train_batch_size: 1
+    gradient_accumulation_steps: 16
+    warmup_steps: 10
+    lr_scheduler_type: cosine
+  data_args:
+    template: qwen2_5
+  strategy_args:
+    strategy_name: fsdp2_train
+    strategy_config:
+      enable_mix_precision: true
+      fsdp_size: 2
+      offload_policy: true
+      apply_expert_patch: true
+      apply_tiled_mlp: true
+      tiled_num_shards: 4
+      reshard_after_forward: true
+      wrap_policy:
+        wrap_embeddings: true
+        wrap_lm_output: true
+        moe_experts:
+        - Qwen3MoeMLP
+        transformer_layer_cls_to_wrap:
+        - Qwen3MoeAttention
+        - Qwen3MoeSparseMoeBlock
+  use_remove_padding: true
+  device_mapping: list(range(0,2))
+  infer_batch_size: 1
+actor_infer:
+  model_args:
+    disable_gradient_checkpointing: true
+    dtype: bf16
+  generating_args:
+    max_new_tokens: 128
+    top_p: 0.99
+    top_k: 100
+    num_beams: 1
+    temperature: 0.99
+    num_return_sequences: 1
+  strategy_args:
+    strategy_name: vllm
+    strategy_config:
+      gpu_memory_utilization: 0.6
+      block_size: 16
+      load_format: auto
+      tensor_parallel_size: 1
+  device_mapping: list(range(0,2))
+reference:
+  model_args:
+    attn_implementation: sdpa
+    disable_gradient_checkpointing: true
+    dtype: bf16
+    model_type: null
+    ulysses_size: 2
+  data_args:
+    template: qwen2_5
+  strategy_args:
+    strategy_name: fsdp2_infer
+    strategy_config:
+      fsdp_size: 2
+      apply_tiled_mlp: true
+      tiled_num_shards: 8
+      reshard_after_forward: true
+      offload_policy: true
+  device_mapping: list(range(0,2))
+  infer_batch_size: 1
+reward_normalization:
+  grouping: traj_group_id
+  method: mean_std
+train_env_manager:
+  format_penalty: -0.15
+  max_env_num_per_worker: 16
+  num_env_groups: 2
+  group_size: 4
+  tags:
+  - SimpleSokoban
+  num_groups_partition:
+  - 2
+val_env_manager:
+  max_env_num_per_worker: 32
+  num_env_groups: 4
+  group_size: 1
+  tags:
+  - SimpleSokoban
+  - LargerSokoban
+  - SokobanDifferentGridVocab
+  - FrozenLake
+  num_groups_partition:
+  - 1
+  - 1
+  - 1
+  - 1
+max_tokens_per_step: 64
+custom_envs:
+  SimpleSokoban: ${custom_env.SimpleSokoban}
+  LargerSokoban: ${custom_env.LargerSokoban}
+  SokobanDifferentGridVocab: ${custom_env.SokobanDifferentGridVocab}
+  FrozenLake: ${custom_env.FrozenLake}
+  FrozenLakeThink: ${custom_env.FrozenLakeThink}
