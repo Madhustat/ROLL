@@ -271,6 +271,11 @@ def apply_fsdp2(model, fsdp_kwargs, moe_fsdp_kwargs, config, is_lora=False):
             return m.get_input_embeddings()
         return None
 
+    # Tied embedding and lm_head weights must stay in one FSDP group, so leave both to the root wrap.
+    _embed_weight = getattr(_get_embed_tokens(model), "weight", None)
+    if _embed_weight is not None and _embed_weight is getattr(getattr(model, "lm_head", None), "weight", None):
+        wrap_embeddings = wrap_lm_output = False
+
     def _already_fully_sharded(mod: nn.Module) -> bool:
         # `fully_shard()` mutates the module into an internal FSDPModule type. If so, do not re-apply.
         return fully_shard_module is not None and isinstance(mod, fully_shard_module.FSDPModule)
