@@ -162,21 +162,6 @@ class TensorTransferGroup:
                 for rank in range(cluster.world_size)
             ):
                 return f"cluster '{cluster.cluster_name}' does not use exactly one GPU per worker"
-
-        if not current_platform.supports_tensor_ipc:
-            tgt_rank_by_layout = {
-                (rank_info.dp_rank, rank_info.tp_rank, rank_info.pp_rank, rank_info.cp_rank): rank
-                for rank, rank_info in enumerate(tgt_cluster.worker_rank_info)
-            }
-            for src_rank, rank_info in enumerate(src_cluster.worker_rank_info):
-                layout = (rank_info.dp_rank, rank_info.tp_rank, rank_info.pp_rank, rank_info.cp_rank)
-                src = src_cluster.rank2devices[src_rank][0]
-                tgt = tgt_cluster.rank2devices[tgt_rank_by_layout[layout]][0]
-                if (src["node_rank"], src["gpu_rank"]) == (tgt["node_rank"], tgt["gpu_rank"]):
-                    return (
-                        f"clusters '{src_cluster.cluster_name}' and '{tgt_cluster.cluster_name}' share a device, "
-                        f"and {current_platform.device_type} does not support tensor IPC"
-                    )
         return None
 
     def _build_routes(self) -> list[_TensorTransferRoute]:
@@ -190,8 +175,10 @@ class TensorTransferGroup:
             tgt_rank = tgt_rank_by_layout[layout]
             src_device = self.src_cluster.rank2devices[src_rank][0]
             tgt_device = self.tgt_cluster.rank2devices[tgt_rank][0]
+            # Without tensor IPC, a same-device pair uses the collective route like a cross-device pair.
             same_gpu = (
-                src_device["node_rank"] == tgt_device["node_rank"]
+                current_platform.supports_tensor_ipc
+                and src_device["node_rank"] == tgt_device["node_rank"]
                 and src_device["gpu_rank"] == tgt_device["gpu_rank"]
             )
             routes.append(
